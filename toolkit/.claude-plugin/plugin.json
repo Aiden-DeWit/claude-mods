@@ -1,6 +1,6 @@
 {
   "name": "toolkit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Aiden's everyday helpers: hand long reading to Gemini to save Claude tokens, and load the academic research toolkit only when a task needs it.",
   "author": { "name": "Aiden-DeWit" },
   "license": "MIT"

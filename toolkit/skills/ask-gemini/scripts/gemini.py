@@ -109,6 +109,18 @@ def complete(model, messages):
         model = FALLBACK[model]
 
 
+def pdf_pages(path):
+    """A PDF's text, one string per page: pdftotext if present, else the pypdf package."""
+    if shutil.which("pdftotext"):
+        text = subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, check=True).stdout
+        return text.split("\f")
+    try:
+        import pypdf
+    except ImportError:
+        sys.exit("Can't read PDFs yet. Run this once, then try again:  python -m pip install pypdf")
+    return [page.extract_text() or "" for page in pypdf.PdfReader(path).pages]
+
+
 def part_for(path):
     name = os.path.basename(path)
     ext = os.path.splitext(path)[1].lower()
@@ -118,11 +130,8 @@ def part_for(path):
             data = base64.b64encode(f.read()).decode()
         return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
     if ext == ".pdf":
-        if not shutil.which("pdftotext"):
-            sys.exit("pdftotext is not installed, so PDFs can't be read; install poppler-utils.")
-        text = subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, check=True).stdout
+        pages = pdf_pages(path)
         # Mark page breaks so answers can cite page numbers.
-        pages = text.split("\f")
         text = "".join(f"\n[page {i + 1}]\n{pg}" for i, pg in enumerate(pages) if pg.strip())
     else:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -131,6 +140,10 @@ def part_for(path):
 
 
 def main():
+    # Windows consoles default to a legacy code page; print answers as UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--pro", action="store_true", help="use the Pro model (slower, stronger)")
     ap.add_argument("--model", help="exact model name, e.g. gemini-flash-latest")
