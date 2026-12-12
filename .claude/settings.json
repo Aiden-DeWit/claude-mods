@@ -1,14 +1,13 @@
 {
   "extraKnownMarketplaces": {
     "academic-research-skills": {
-      "source": { "source": "github", "repo": "Imbad0202/academic-research-skills" }
-    },
-    "aiden-dewit-mods": {
-      "source": { "source": "github", "repo": "Aiden-DeWit/claude-mods" }
+      "source": {
+        "source": "github",
+        "repo": "Imbad0202/academic-research-skills"
+      }
     }
   },
   "enabledPlugins": {
-    "academic-research-skills@academic-research-skills": true,
-    "desktop-looks@aiden-dewit-mods": true
+    "academic-research-skills@academic-research-skills": true
   }
 }
