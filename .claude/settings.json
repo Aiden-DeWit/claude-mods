@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "aiden-dewit-mods": {
+      "source": { "source": "github", "repo": "Aiden-DeWit/claude-mods" }
+    }
+  },
+  "enabledPlugins": {
+    "toolkit@aiden-dewit-mods": true
+  }
+}
