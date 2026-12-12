@@ -36,3 +36,17 @@ python3 .claude/skills/ask-gemini/scripts/gemini.py "Summarize the methods and m
 - Ask Gemini for **exact quotes with locations**, not paraphrase, so claims can be checked.
 - Tell the person when an answer relied on Gemini's digest rather than Claude reading the source in full.
 - If the key is missing or rejected (error 400/401/403), say so; don't pretend Gemini answered.
+
+## Running a conversation with Gemini
+
+For work that takes several back-and-forth steps (Gemini drafts, Claude reviews and sends corrections, Gemini revises), keep one named conversation so Gemini remembers earlier turns:
+
+```bash
+G=.claude/skills/ask-gemini/scripts/gemini.py
+python3 $G --chat lit-scan --system "You are a research assistant. Quote sources exactly, with page numbers." "Here are three papers; list each one's main finding." a.pdf b.pdf c.pdf
+python3 $G --chat lit-scan "Paper b's finding is misstated: re-read page 4 and correct it."
+python3 $G --chat lit-scan --show     # the whole exchange
+python3 $G --chat lit-scan --reset    # start over
+```
+
+Claude stays in charge: give Gemini clear, bounded tasks, check its answers against the sources, and send corrections rather than passing its output on unchecked. Each turn resends the whole conversation, so reset or start a new name when the topic changes.

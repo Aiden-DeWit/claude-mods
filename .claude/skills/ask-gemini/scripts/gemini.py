@@ -8,6 +8,9 @@ PDFs are turned into text locally (pdftotext) before sending.
 
 Usage:
   gemini.py [--pro] [--model NAME] "prompt" [file ...]
+  gemini.py --chat NAME "message" [file ...]   continue a saved conversation
+  gemini.py --chat NAME --show                 print that conversation
+  gemini.py --chat NAME --reset                start it over
   gemini.py --models          list the models the key can use
 """
 import argparse
@@ -25,6 +28,7 @@ import urllib.request
 HOST = "https://generativelanguage.googleapis.com/v1beta/openai"
 PLACEHOLDER_KEY = "proxy-injects-the-real-key"
 CA = "/root/.ccr/ca-bundle.crt"
+CHAT_DIR = os.path.expanduser("~/.cache/gemini-chats")
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
 
@@ -72,6 +76,10 @@ def main():
     ap.add_argument("--pro", action="store_true", help="use the Pro model (slower, stronger)")
     ap.add_argument("--model", help="exact model name, e.g. gemini-flash-latest")
     ap.add_argument("--models", action="store_true", help="list available models and exit")
+    ap.add_argument("--chat", help="name of a conversation to continue (kept between calls)")
+    ap.add_argument("--system", help="standing instructions for a new conversation")
+    ap.add_argument("--show", action="store_true", help="print the --chat conversation")
+    ap.add_argument("--reset", action="store_true", help="delete the --chat conversation")
     ap.add_argument("prompt", nargs="?")
     ap.add_argument("files", nargs="*")
     a = ap.parse_args()
@@ -80,16 +88,45 @@ def main():
         for m in call("GET", "models").get("data", []):
             print(m.get("id", "").removeprefix("models/"))
         return
+    history_path = None
+    history = []
+    if a.chat:
+        if not a.chat.replace("-", "").replace("_", "").isalnum():
+            ap.error("--chat names use letters, digits, - and _ only")
+        os.makedirs(CHAT_DIR, exist_ok=True)
+        history_path = os.path.join(CHAT_DIR, f"{a.chat}.json")
+        if a.reset:
+            if os.path.exists(history_path):
+                os.remove(history_path)
+            print(f"Conversation '{a.chat}' cleared.")
+            return
+        if os.path.exists(history_path):
+            with open(history_path) as f:
+                history = json.load(f)
+        if a.show:
+            for m in history:
+                text = m["content"] if isinstance(m["content"], str) else " ".join(
+                    c.get("text", "[image]")[:2000] for c in m["content"])
+                print(f"### {m['role']}\n{text}\n")
+            return
     if not a.prompt:
         ap.error("a prompt is required")
+    if a.system and not history:
+        history.append({"role": "system", "content": a.system})
 
     model = a.model or ("gemini-pro-latest" if a.pro else "gemini-flash-latest")
     content = [part_for(p) for p in a.files] + [{"type": "text", "text": a.prompt}]
-    out = call("POST", "chat/completions", {"model": model, "messages": [{"role": "user", "content": content}]})
+    messages = history + [{"role": "user", "content": content}]
+    out = call("POST", "chat/completions", {"model": model, "messages": messages})
     choices = out.get("choices") or []
     if not choices:
         sys.exit(f"No answer from Gemini: {json.dumps(out)[:800]}")
-    print(choices[0].get("message", {}).get("content", ""))
+    answer = choices[0].get("message", {}).get("content", "")
+    print(answer)
+    if history_path:
+        messages.append({"role": "assistant", "content": answer})
+        with open(history_path, "w") as f:
+            json.dump(messages, f)
     usage = out.get("usage", {})
     print(f"\n[gemini {model}: {usage.get('prompt_tokens', '?')} tokens in, {usage.get('completion_tokens', '?')} out]", file=sys.stderr)
 
