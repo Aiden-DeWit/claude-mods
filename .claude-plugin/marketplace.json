@@ -23,7 +23,7 @@
       "name": "toolkit",
       "source": "./toolkit",
       "description": "Hand long reading to Gemini to save Claude tokens, and load the academic research toolkit only when a task needs it.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "productivity",
       "tags": [
         "gemini",

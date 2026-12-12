@@ -39,6 +39,7 @@ python3 $G --pro "Where do these two studies disagree, and which design is stron
 ```
 
 - Text, PDF and image files all work. PDFs become text with page markers, so ask for page numbers; figures inside PDFs are not sent.
+- On Windows the command is `python`, not `python3`. If PDFs fail there, the script says to run `python -m pip install pypdf` once.
 - For a webpage, download it first (`curl -sL URL -o page.html`) and pass the file.
 - `--models` lists the models the key can use.
 
