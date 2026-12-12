@@ -12,8 +12,11 @@ Usage:
   gemini.py --chat NAME --show                 print that conversation
   gemini.py --chat NAME --reset                start it over
   gemini.py --models          list the models the key can use
+  gemini.py --usage           today's requests and tokens per model
 """
 import argparse
+import datetime
+import time
 import base64
 import json
 import mimetypes
@@ -26,7 +29,12 @@ import urllib.error
 import urllib.request
 
 HOST = "https://generativelanguage.googleapis.com/v1beta/openai"
-PLACEHOLDER_KEY = "proxy-injects-the-real-key"
+# On your own computer set GEMINI_API_KEY. In Claude cloud sessions the network
+# proxy replaces this header with the key saved in the environment settings.
+API_KEY = os.environ.get("GEMINI_API_KEY") or "proxy-injects-the-real-key"
+USAGE_LOG = os.path.expanduser("~/.cache/gemini-usage.jsonl")
+# Lighter model to fall back to when a model is out of quota.
+FALLBACK = {"gemini-pro-latest": "gemini-flash-latest", "gemini-flash-latest": "gemini-flash-lite-latest"}
 CA = "/root/.ccr/ca-bundle.crt"
 CHAT_DIR = os.path.expanduser("~/.cache/gemini-chats")
 IMAGE_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -36,18 +44,69 @@ def context():
     return ssl.create_default_context(cafile=CA) if os.path.exists(CA) else ssl.create_default_context()
 
 
+class QuotaError(Exception):
+    pass
+
+
 def call(method, path, body=None):
     req = urllib.request.Request(
         f"{HOST}/{path}",
         method=method,
         data=None if body is None else json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {PLACEHOLDER_KEY}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, context=context(), timeout=600) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        sys.exit(f"Gemini API error {e.code}: {e.read().decode(errors='replace')[:800]}")
+        detail = e.read().decode(errors="replace")[:800]
+        if e.code == 429:
+            raise QuotaError(detail)
+        sys.exit(f"Gemini API error {e.code}: {detail}")
+
+
+def log_usage(model, usage):
+    os.makedirs(os.path.dirname(USAGE_LOG), exist_ok=True)
+    with open(USAGE_LOG, "a") as f:
+        f.write(json.dumps({"t": datetime.datetime.now().isoformat(timespec="seconds"), "model": model,
+                            "in": usage.get("prompt_tokens", 0), "out": usage.get("completion_tokens", 0)}) + "\n")
+
+
+def show_usage():
+    today = datetime.date.today().isoformat()
+    totals = {}
+    if os.path.exists(USAGE_LOG):
+        with open(USAGE_LOG) as f:
+            for line in f:
+                row = json.loads(line)
+                if row["t"].startswith(today):
+                    t = totals.setdefault(row["model"], [0, 0, 0])
+                    t[0] += 1
+                    t[1] += row["in"]
+                    t[2] += row["out"]
+    if not totals:
+        print("No Gemini requests today.")
+    for model, (n, tin, tout) in totals.items():
+        print(f"{model}: {n} requests, {tin} tokens in, {tout} out (today)")
+
+
+def complete(model, messages):
+    """Send with retries on rate limits, then step down to a lighter model."""
+    while True:
+        for wait in (0, 20, 60):
+            if wait:
+                print(f"[gemini {model}: rate limited, waiting {wait}s]", file=sys.stderr)
+                time.sleep(wait)
+            try:
+                return model, call("POST", "chat/completions", {"model": model, "messages": messages})
+            except QuotaError as err:
+                last = str(err)
+                if "per day" in last.lower() or "PerDay" in last:
+                    break  # a daily limit won't clear by waiting
+        if model not in FALLBACK:
+            sys.exit(f"Gemini quota reached for every model tried. Last error: {last[:400]}")
+        print(f"[gemini {model}: out of quota, switching to {FALLBACK[model]}]", file=sys.stderr)
+        model = FALLBACK[model]
 
 
 def part_for(path):
@@ -76,6 +135,8 @@ def main():
     ap.add_argument("--pro", action="store_true", help="use the Pro model (slower, stronger)")
     ap.add_argument("--model", help="exact model name, e.g. gemini-flash-latest")
     ap.add_argument("--models", action="store_true", help="list available models and exit")
+    ap.add_argument("--lite", action="store_true", help="use the lightest, cheapest model")
+    ap.add_argument("--usage", action="store_true", help="show today's Gemini use and exit")
     ap.add_argument("--chat", help="name of a conversation to continue (kept between calls)")
     ap.add_argument("--system", help="standing instructions for a new conversation")
     ap.add_argument("--show", action="store_true", help="print the --chat conversation")
@@ -84,6 +145,9 @@ def main():
     ap.add_argument("files", nargs="*")
     a = ap.parse_args()
 
+    if a.usage:
+        show_usage()
+        return
     if a.models:
         for m in call("GET", "models").get("data", []):
             print(m.get("id", "").removeprefix("models/"))
@@ -114,10 +178,10 @@ def main():
     if a.system and not history:
         history.append({"role": "system", "content": a.system})
 
-    model = a.model or ("gemini-pro-latest" if a.pro else "gemini-flash-latest")
+    model = a.model or ("gemini-pro-latest" if a.pro else "gemini-flash-lite-latest" if a.lite else "gemini-flash-latest")
     content = [part_for(p) for p in a.files] + [{"type": "text", "text": a.prompt}]
     messages = history + [{"role": "user", "content": content}]
-    out = call("POST", "chat/completions", {"model": model, "messages": messages})
+    model, out = complete(model, messages)
     choices = out.get("choices") or []
     if not choices:
         sys.exit(f"No answer from Gemini: {json.dumps(out)[:800]}")
@@ -128,6 +192,7 @@ def main():
         with open(history_path, "w") as f:
             json.dump(messages, f)
     usage = out.get("usage", {})
+    log_usage(model, usage)
     print(f"\n[gemini {model}: {usage.get('prompt_tokens', '?')} tokens in, {usage.get('completion_tokens', '?')} out]", file=sys.stderr)
 
 

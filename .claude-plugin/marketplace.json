@@ -1,6 +1,9 @@
 {
   "name": "aiden-dewit-mods",
-  "owner": { "name": "Aiden-DeWit", "url": "https://github.com/Aiden-DeWit" },
+  "owner": {
+    "name": "Aiden-DeWit",
+    "url": "https://github.com/Aiden-DeWit"
+  },
   "description": "Aiden's Claude Code mods.",
   "plugins": [
     {
@@ -9,7 +12,24 @@
       "description": "Fourteen art-style looks for the Claude desktop app, one per session, cycling each time you open Claude.",
       "version": "0.1.0",
       "category": "appearance",
-      "tags": ["mod", "theme", "desktop", "background"]
+      "tags": [
+        "mod",
+        "theme",
+        "desktop",
+        "background"
+      ]
+    },
+    {
+      "name": "toolkit",
+      "source": "./toolkit",
+      "description": "Hand long reading to Gemini to save Claude tokens, and load the academic research toolkit only when a task needs it.",
+      "version": "0.1.0",
+      "category": "productivity",
+      "tags": [
+        "gemini",
+        "research",
+        "skills"
+      ]
     }
   ]
 }
